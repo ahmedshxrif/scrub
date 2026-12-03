@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-KINDS = ("email", "card", "emirates_id", "iban", "phone", "ip", "name")
+KINDS = ("email", "card", "emirates_id", "iban", "phone", "ip", "name", "dob", "passport")
 
 # Digits written in Arabic-Indic or Persian script are read as 0-9. The swap is one character
 # for one character, so positions found in the cleaned text are valid in the original.
@@ -118,6 +118,20 @@ _NAME = re.compile(
     r"(?:\b(?:[Mm]y name is|[Mm]y name's|[Ii] am|[Ii]'m|[Tt]his is|[Cc]all me|[Nn]ame:)\s+|\b(?:Mr|Mrs|Ms|Miss|Dr|Eng|Prof)\.?\s+)"
     r"([A-Z][a-z]+(?:[ -][A-Z][a-z]+){0,2})"
 )
+# A date of birth is only taken when the sentence says it is one; the marker is kept, only the date goes.
+_MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_DATE = (
+    r"\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d)"
+    r"|\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?(?: of)? {_MONTH}\.?,? \d{{4}}(?!\d)"
+    rf"|{_MONTH}\.? \d{{1,2}}(?:st|nd|rd|th)?,? \d{{4}}(?!\d)"
+)
+_DOB = re.compile(
+    r"(?:\b(?:[Dd]ate of [Bb]irth|[Bb]irth ?date|[Bb]orn(?: on)?|DOB|D\.O\.B\.?)|\b[Bb]irthday)(?:\s+(?:is|was))?\s*[:\-]?\s*"
+    rf"({_DATE})"
+)
+# A passport number is only taken after the word "passport": six to nine letters and digits with a digit in them.
+_PASSPORT = re.compile(r"\b[Pp]assport(?:\s+(?:[Nn]umber|[Nn]o\.?|[Nn]um|#))?(?:\s+(?:is|was))?\s*[:#]?\s*([A-Z0-9]{6,9})\b")
 # Words that follow "I'm" or "this is" far more often than a name does.
 _NOT_NAMES = {"Sorry", "Looking", "Here", "Fine", "Good", "Not", "Just", "Going", "Calling", "Interested", "Sure", "Happy", "The", "A", "An", "My", "Your", "Our", "It", "That", "This"}
 
@@ -167,6 +181,10 @@ def mask_value(kind: str, value: str) -> str:
         return "*.*.*." + value.rsplit(".", 1)[1]
     if kind == "name":
         return " ".join(part[0] + "." for part in re.split(r"[ -]+", value) if part)
+    if kind == "dob":
+        return _hide_characters(value, 0)
+    if kind == "passport":
+        return _hide_characters(value, 3)
     raise ValueError(f"unknown kind {kind!r}. Choose from: {', '.join(KINDS)}")
 
 
@@ -203,6 +221,13 @@ def _find(kind: str, text: str) -> list[Finding]:
         for match in _NAME.finditer(text):
             if match.group(1).split()[0] not in _NOT_NAMES:
                 add(match, 1)
+    elif kind == "dob":
+        for match in _DOB.finditer(text):
+            add(match, 1)
+    elif kind == "passport":
+        for match in _PASSPORT.finditer(text):
+            if any(ch.isdigit() for ch in match.group(1)):
+                add(match, 1)
     else:
         raise ValueError(f"unknown kind {kind!r}. Choose from: {', '.join(KINDS)}")
     return found
@@ -233,7 +258,7 @@ def redact(text: str, kinds: tuple[str, ...] | list[str] | None = None, names: l
             for match in re.finditer(rf"\b{re.escape(name.strip())}\b", readable, flags=re.IGNORECASE):
                 candidates.append(Finding("name", match.start(), match.end(), match.group()))
 
-    rank = {kind: position for position, kind in enumerate(("email", "iban", "emirates_id", "card", "phone", "ip", "name"))}
+    rank = {kind: position for position, kind in enumerate(("email", "iban", "emirates_id", "card", "phone", "ip", "dob", "passport", "name"))}
     candidates.sort(key=lambda f: (rank[f.kind], f.start))
     kept: list[Finding] = []
     for candidate in candidates:

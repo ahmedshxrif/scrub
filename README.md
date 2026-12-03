@@ -46,6 +46,8 @@ No dependencies beyond Python 3.10.
 | `[EMIRATES_ID]` | Emirates ID numbers, `784-YYYY-NNNNNNN-C` | Check digit |
 | `[IBAN]` | Bank account numbers from any country | Check digits (mod 97) |
 | `[IP]` | IPv4 addresses | Each part is 0 to 255 |
+| `[DOB]` | Dates of birth the sentence marks: "born on", "date of birth", "DOB" followed by a date such as `12/03/1990` or `12 March 1990` | The wording before the date |
+| `[PASSPORT]` | Passport numbers after the word "passport": six to nine letters and digits, at least one digit | The wording before the number |
 | `[NAME]` | Names the sentence introduces: "my name is ...", "Dr. ...", "call me ..." | The wording around it |
 
 Digits written in Arabic script (٠٥٠ ١٢٣ ٤٥٦٧) are read the same way as 0 to 9.
@@ -84,6 +86,8 @@ Sometimes you need the end of a value, for example to tell two cards apart. `--m
 | `iban` | `AE07 0331 2345 6789 0123 456` | `**** **** **** **** ***3 456` |
 | `ip` | `192.168.1.42` | `*.*.*.42` |
 | `name` | `Omar Haddad` | `O. H.` |
+| `dob` | `12/03/1990` | `**/**/****` |
+| `passport` | `N1234567` | `*****567` |
 
 Spaces, dashes and the `+` stay where they were. The email name is always three stars, so its length is not given away. The findings still report the original positions.
 
@@ -105,16 +109,17 @@ print(result.counts())   # {'email': 1, 'phone': 1}
 
 - **Names are the weak spot.** A name mentioned without an introduction ("then Omar said yes") is missed unless you pass it with `--names`.
 - **Phone numbers need a leading `+`, `00` or `0`.** A bare eight-digit number is left alone, because it is far more often an order number than a phone.
-- **No addresses, dates of birth or passport numbers yet.**
+- **A date of birth or passport number needs its marker.** "Born on 12/03/1990" and "passport number N1234567" are removed. A bare date, or a bare `N1234567`, is left alone, because it is far more often a delivery date or an order number.
+- **No addresses yet.**
 - It is a filter, not a guarantee. Use it as one layer, and check its output on your own data before trusting it with anything sensitive.
 
 ## Tests
 
 ```bash
-python -m unittest discover -s tests   # 36 tests
+python -m unittest discover -s tests   # 43 tests
 ```
 
-They cover each kind, the check digits, Arabic-script digits, and a list of things that must be left alone: prices, times, dates, measurements, model codes and order numbers.
+They cover each kind, the check digits, Arabic-script digits, and a list of things that must be left alone: prices, times, dates, measurements, model codes, order numbers, dates with no birth marker and passport wording with no number.
 
 ## License
 

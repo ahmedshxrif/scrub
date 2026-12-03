@@ -117,7 +117,7 @@ class Options(unittest.TestCase):
 
     def test_unknown_kind_is_an_error(self):
         with self.assertRaises(ValueError):
-            redact("x", kinds=["passport"])
+            redact("x", kinds=["visa"])
 
     def test_findings_point_at_the_original_text(self):
         text = "Mail sara@example.com now"
@@ -127,6 +127,45 @@ class Options(unittest.TestCase):
     def test_counts(self):
         result = redact("a@b.co and c@d.co and +971 50 123 4567")
         self.assertEqual(result.counts(), {"email": 2, "phone": 1})
+
+
+class DatesOfBirthAndPassports(unittest.TestCase):
+    def test_dates_of_birth_in_common_shapes(self):
+        for date in ["12/03/1990", "12-03-1990", "12.03.90", "1990-03-12", "12 March 1990", "12th of March 1990", "Mar 12, 1990", "March 12th, 1990"]:
+            for marker in ["born on", "Born", "date of birth is", "Date of Birth:", "DOB", "D.O.B.", "birthdate -"]:
+                text = f"Customer {marker} {date}, calls often."
+                self.assertEqual(kinds(text), ["dob"], text)
+                self.assertNotIn("1990", redact(text).text)
+
+    def test_only_the_date_is_removed(self):
+        self.assertEqual(redact("My date of birth is 12/03/1990.").text, "My date of birth is [DOB].")
+        self.assertEqual(redact("DOB: 1990-03-12").text, "DOB: [DOB]")
+
+    def test_dates_without_a_birth_marker_are_left_alone(self):
+        for text in ["Delivery on 12/03/2025", "Invoice dated 12 March 2025", "Meeting 2025-03-12 at 5pm", "Born to run, 12 units left",
+                     "Born in Dubai, shipped 12/03/2025", "The DOB field is required", "Birthday sale ends soon"]:
+            self.assertEqual(kinds(text), [], text)
+
+    def test_passport_numbers(self):
+        for text in ["My passport number is N1234567.", "Passport: N1234567", "passport no. N1234567", "passport # 123456789", "Passport N1234567"]:
+            self.assertEqual(kinds(text), ["passport"], text)
+            self.assertNotIn("1234567", redact(text).text)
+        self.assertEqual(redact("My passport number is N1234567.").text, "My passport number is [PASSPORT].")
+
+    def test_passport_wording_without_a_number_is_left_alone(self):
+        for text in ["Bring your passport tomorrow", "The passport office is closed", "passport renewal takes ABCDEFGH", "Passport 12345", "N1234567 is the order"]:
+            self.assertEqual(kinds(text), [], text)
+
+    def test_only_these_kinds(self):
+        text = "DOB 12/03/1990, passport N1234567, mail a@b.co"
+        self.assertEqual(kinds(text, kinds=["dob"]), ["dob"])
+        self.assertEqual(kinds(text, kinds=["passport"]), ["passport"])
+        self.assertEqual(sorted(kinds(text)), ["dob", "email", "passport"])
+
+    def test_masked_forms(self):
+        self.assertEqual(redact("DOB 12/03/1990", mask=True).text, "DOB **/**/****")
+        self.assertEqual(redact("born on 12 March 1990", mask=True).text, "born on ** ***** ****")
+        self.assertEqual(redact("passport N1234567", mask=True).text, "passport *****567")
 
 
 class Masks(unittest.TestCase):
@@ -156,7 +195,7 @@ class Masks(unittest.TestCase):
     def test_every_kind_has_a_masked_form(self):
         from scrub.core import mask_value
         samples = {"email": "a@b.co", "card": CARD, "emirates_id": EMIRATES_ID, "iban": IBAN,
-                   "phone": "050 123 4567", "ip": "10.0.0.1", "name": "Omar"}
+                   "phone": "050 123 4567", "ip": "10.0.0.1", "name": "Omar", "dob": "12/03/1990", "passport": "N1234567"}
         self.assertEqual(set(samples), set(KINDS))
         for kind, value in samples.items():
             self.assertNotEqual(mask_value(kind, value), value)
