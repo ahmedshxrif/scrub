@@ -73,6 +73,16 @@ scrub notes.txt --json               # the text plus where each thing was found
 scrub notes.txt --check              # prints nothing; exits 1 if anything was found
 ```
 
+### A folder, or a CSV column
+
+```bash
+scrub --dir transcripts/ --out clean/     # every file in the folder, subfolders too
+scrub data.csv --column notes             # cleaned CSV to the screen
+scrub data.csv --column notes --out clean.csv
+```
+
+`--dir` writes a cleaned copy of each file under `--out` with the same folder layout, and never changes the originals. `--out` must be a different folder. Files that are not UTF-8 text are skipped with a note. `--column` cleans that one column and leaves the others as they are; commas and line breaks inside quoted cells are handled by a real CSV reader. Both modes print one `removed:` summary for everything, and both work with `--only`, `--names`, `--mask` and `--check`. `--json` is for a single text only.
+
 ### Masking
 
 Sometimes you need the end of a value, for example to tell two cards apart. `--mask` (or `redact(text, mask=True)` in Python) keeps a little of each kind and hides the rest:
@@ -116,7 +126,7 @@ print(result.counts())   # {'email': 1, 'phone': 1}
 ## Tests
 
 ```bash
-python -m unittest discover -s tests   # 43 tests
+python -m unittest discover -s tests   # 51 tests
 ```
 
 They cover each kind, the check digits, Arabic-script digits, and a list of things that must be left alone: prices, times, dates, measurements, model codes, order numbers, dates with no birth marker and passport wording with no number.

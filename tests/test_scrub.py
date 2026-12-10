@@ -1,6 +1,9 @@
+import csv
+import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -240,6 +243,77 @@ class CommandLine(unittest.TestCase):
         result = self.run_cli("nope.txt")
         self.assertEqual(result.returncode, 2)
         self.assertIn("error:", result.stderr)
+
+
+class BulkModes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-m", "scrub.cli", *args], capture_output=True, text=True, env={"PYTHONPATH": str(ROOT / "src")})
+
+    def test_folder_is_cleaned_into_out_and_originals_stay(self):
+        source = self.dir / "in"
+        (source / "sub").mkdir(parents=True)
+        (source / "a.txt").write_text("Mail sara@example.com\n", encoding="utf-8")
+        (source / "sub" / "b.txt").write_text(f"Card {CARD}, price 2,199\n", encoding="utf-8")
+        result = self.run_cli("--dir", str(source), "--out", str(self.dir / "out"))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual((self.dir / "out" / "a.txt").read_text(encoding="utf-8"), "Mail [EMAIL]\n")
+        self.assertEqual((self.dir / "out" / "sub" / "b.txt").read_text(encoding="utf-8"), "Card [CARD], price 2,199\n")
+        self.assertIn("sara@example.com", (source / "a.txt").read_text(encoding="utf-8"))
+        self.assertIn("removed: 1 card, 1 email", result.stderr)
+
+    def test_folder_needs_out_and_refuses_the_same_folder(self):
+        self.assertEqual(self.run_cli("--dir", str(self.dir)).returncode, 2)
+        self.assertEqual(self.run_cli("--dir", str(self.dir), "--out", str(self.dir)).returncode, 2)
+
+    def test_folder_skips_files_that_are_not_text(self):
+        source = self.dir / "in"
+        source.mkdir()
+        (source / "x.bin").write_bytes(b"\xff\xfe\x00\x80")
+        (source / "a.txt").write_text("sara@example.com", encoding="utf-8")
+        result = self.run_cli("--dir", str(source), "--out", str(self.dir / "out"))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("skipped", result.stderr)
+        self.assertFalse((self.dir / "out" / "x.bin").exists())
+
+    def test_folder_check_exits_1_and_writes_nothing(self):
+        source = self.dir / "in"
+        source.mkdir()
+        (source / "a.txt").write_text("sara@example.com", encoding="utf-8")
+        self.assertEqual(self.run_cli("--dir", str(source), "--check").returncode, 1)
+
+    def write_csv(self):
+        path = self.dir / "data.csv"
+        path.write_text('id,notes,city\n1,"Hi, mail sara@example.com please",Dubai\n2,"line one\nCall +971 50 123 4567",Abu Dhabi\n3,"price 2,199",Sharjah\n', encoding="utf-8", newline="")
+        return path
+
+    def test_csv_column_is_cleaned_and_other_columns_untouched(self):
+        result = self.run_cli(str(self.write_csv()), "--column", "notes")
+        self.assertEqual(result.returncode, 0)
+        rows = list(csv.reader(io.StringIO(result.stdout, newline="")))
+        self.assertEqual(rows[0], ["id", "notes", "city"])
+        self.assertEqual(rows[1], ["1", "Hi, mail [EMAIL] please", "Dubai"])
+        self.assertEqual(rows[2], ["2", "line one\nCall [PHONE]", "Abu Dhabi"])
+        self.assertEqual(rows[3], ["3", "price 2,199", "Sharjah"])
+        self.assertIn("removed: 1 email, 1 phone", result.stderr)
+
+    def test_csv_out_file(self):
+        out = self.dir / "clean.csv"
+        self.assertEqual(self.run_cli(str(self.write_csv()), "--column", "notes", "--out", str(out)).returncode, 0)
+        self.assertIn("[EMAIL]", out.read_text(encoding="utf-8"))
+
+    def test_csv_missing_column_is_an_error(self):
+        result = self.run_cli(str(self.write_csv()), "--column", "nope")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not found", result.stderr)
+
+    def test_csv_check(self):
+        self.assertEqual(self.run_cli(str(self.write_csv()), "--column", "notes", "--check").returncode, 1)
+        self.assertEqual(self.run_cli(str(self.write_csv()), "--column", "city", "--check").returncode, 0)
 
 
 if __name__ == "__main__":
